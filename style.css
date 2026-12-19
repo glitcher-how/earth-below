@@ -77,8 +77,23 @@ button.on { background: var(--accent); }
 .me.anti { background: #ff7a59; }
 @keyframes pulse { 70% { box-shadow: 0 0 0 18px rgba(77,163,255,0); } 100% { box-shadow: 0 0 0 0 rgba(77,163,255,0); } }
 
+/* Телефон: панель становится шторкой снизу, сворачивается до полоски с названием места. */
+.grip { display: none; }
 @media (max-width: 720px) {
   .brand { display: none; }
-  .topbar { flex-wrap: wrap; }
-  #panel { top: auto; left: 8px; right: 8px; width: auto; height: 45vh; }
+  .topbar { top: calc(8px + env(safe-area-inset-top)); left: 8px; right: 8px; gap: 8px; }
+  .search { flex: 1 1 auto; min-width: 0; }
+  .tabs button { padding: 6px 9px; font-size: 13px; white-space: nowrap; }
+  #panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 62dvh;
+    border-radius: 16px 16px 0 0; border-bottom: 0; padding: 0 14px calc(14px + env(safe-area-inset-bottom)); }
+  #panel.collapsed { overflow: hidden; }
+  #panel.collapsed > :not(.grip):not(#locate) { display: none; }
+  .grip { display: flex; flex-direction: column; align-items: center; gap: 6px; position: sticky; top: 0; z-index: 1;
+    margin: 0 -14px; padding: 8px 14px 4px; border: 0; border-radius: 16px 16px 0 0;
+    background: rgb(14, 20, 38); color: var(--muted); font-size: 13px; }
+  .grip:hover { background: rgb(14, 20, 38); }
+  .grip span { width: 40px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.3); }
+  .grip b { font-weight: 500; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #panel footer { font-size: 10px; }
+  .maplibregl-ctrl-bottom-right { bottom: var(--sheet, 0px); }
 }

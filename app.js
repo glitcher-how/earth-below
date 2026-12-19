@@ -149,6 +149,35 @@ let home = null;             // настоящее местоположение,
 let marker = null;
 let orbitRaf = null;
 let view = 'globe';
+let placeShort = '';
+
+// ---------- телефон ----------
+const MOBILE = matchMedia('(max-width: 720px)');
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+
+// Отступы, чтобы камера целилась в видимую часть карты, а не под панель.
+function viewPadding() {
+  const p = $('panel');
+  return MOBILE.matches ? { top: 60, bottom: p.offsetHeight, left: 0, right: 0 } : { top: 0, bottom: 0, left: p.offsetWidth + 12, right: 0 };
+}
+
+function updateGrip() {
+  const collapsed = $('panel').classList.contains('collapsed');
+  $('gripText').textContent = collapsed ? `${placeShort || 'Подробнее'} ▲` : 'Свернуть ▼';
+}
+
+function setCollapsed(on, move = true) {
+  $('panel').classList.toggle('collapsed', on);
+  if (on) $('panel').scrollTop = 0;
+  updateGrip();
+  document.documentElement.style.setProperty('--sheet', MOBILE.matches ? `${$('panel').offsetHeight}px` : '0px');
+  if (move && !map.isMoving()) map.easeTo({ padding: viewPadding(), duration: 300 });
+}
+
+$('grip').onclick = () => setCollapsed(!$('panel').classList.contains('collapsed'));
+MOBILE.addEventListener('change', () => setCollapsed(false));
+window.addEventListener('resize', () => setCollapsed($('panel').classList.contains('collapsed')));
+map.once('load', () => setCollapsed(false));
 
 // ---------- выбор точки ----------
 function showPoint(lat, lon, { accuracy = null, anti = false, fly = true } = {}) {
@@ -186,8 +215,9 @@ function showPoint(lat, lon, { accuracy = null, anti = false, fly = true } = {})
     const zoom = water ? 5 : mountain ? (elev.h > 3000 ? 12 : 13) : 16.3;
     // Пока камера летит 6,5 с, сервер успевает скачать снимки вокруг точки.
     prefetchPlace(lat, lon, Math.ceil(zoom) + 1, mountain);
+    if (MOBILE.matches) setCollapsed(true, false);
     if (fly) map.flyTo({ center: [lon, lat], zoom, pitch: water ? 30 : mountain ? 50 : 62,
-      bearing: -25, duration: 6500, essential: true });
+      bearing: -25, duration: 6500, essential: true, padding: viewPadding() });
   });
 }
 
@@ -204,7 +234,8 @@ function locate() {
   navigator.geolocation.getCurrentPosition(
     (p) => {
       home = { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy };
-      setStatus('Нашёл вас по GPS / Wi-Fi. Крутите карту мышью: правая кнопка или Ctrl — наклон и поворот.');
+      setStatus(TOUCH ? 'Нашёл вас по GPS / Wi-Fi. Двумя пальцами карту можно вращать и наклонять.'
+        : 'Нашёл вас по GPS / Wi-Fi. Крутите карту мышью: правая кнопка или Ctrl — наклон и поворот.');
       showPoint(home.lat, home.lon, { accuracy: home.accuracy });
     },
     (e) => locateByIp(e.code === 1 ? 'Доступ к геолокации запрещён.' : 'Геолокация не ответила.'),
@@ -236,7 +267,11 @@ async function reverseGeocode(lat, lon) {
   const req = current;
   try {
     const r = await getJson(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=17&accept-language=ru`);
-    if (req === current) $('place').textContent = r.error ? 'Вода или безлюдное место' : r.display_name;
+    if (req === current) {
+      $('place').textContent = r.error ? 'Вода или безлюдное место' : r.display_name;
+      placeShort = r.error ? 'Вода или безлюдное место' : r.display_name.split(', ').slice(0, 2).join(', ');
+      updateGrip();
+    }
     return !r.error;
   } catch {
     if (req === current) $('place').textContent = 'Адрес не найден';
