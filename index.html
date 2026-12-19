@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Что подо мной</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌍</text></svg>">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="map"></div>
+  <iframe id="gmap" title="Google Карты" hidden></iframe>
+
+  <header class="topbar">
+    <div class="brand">🌍 Что подо мной</div>
+    <form id="search" class="search">
+      <input id="q" type="search" placeholder="Найти место…" autocomplete="off">
+      <ul id="suggest" hidden></ul>
+    </form>
+    <div class="tabs">
+      <button data-view="globe" class="active">3D-глобус</button>
+      <button data-view="google">Google Карты</button>
+    </div>
+  </header>
+
+  <aside id="panel">
+    <button id="locate" class="primary">📍 Где я?</button>
+    <div id="status" class="status">Нажмите «Где я?», и браузер спросит разрешение на геолокацию.</div>
+
+    <section id="info" hidden>
+      <h2 id="place">—</h2>
+      <div class="facts">
+        <div><span>Координаты</span><b id="coords">—</b></div>
+        <div><span>Высота</span><b id="elev">—</b></div>
+        <div><span>Точность</span><b id="acc">—</b></div>
+      </div>
+
+      <div class="row">
+        <button id="orbit">🔄 Облёт</button>
+        <button id="top">⬇ Сверху</button>
+        <button id="tilt">⛰ 3D-вид</button>
+        <button id="through" title="Точка на противоположной стороне Земли">🕳 Сквозь Землю</button>
+      </div>
+      <div class="row">
+        <a id="sv" target="_blank" rel="noopener">👁 Street View 360°</a>
+        <a id="ge" target="_blank" rel="noopener">🌐 Google Earth</a>
+      </div>
+      <label class="toggle"><input id="labels" type="checkbox" checked> Подписи и дороги</label>
+      <label class="toggle"><input id="relief" type="checkbox" checked> Рельеф</label>
+
+      <h3>Фото этого места</h3>
+      <div id="photos" class="photos"></div>
+
+      <h3>Что рядом</h3>
+      <ul id="nearby" class="nearby"></ul>
+    </section>
+    <div id="planet" class="planet" hidden></div>
+    <footer>Снимки © Esri, Maxar · рельеф © Mapzen/AWS · фото © Wikimedia Commons</footer>
+  </aside>
+
+  <div id="lightbox" hidden>
+    <img alt="">
+    <div class="cap"></div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
