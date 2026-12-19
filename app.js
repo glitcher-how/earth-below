@@ -4,8 +4,18 @@
 
 const $ = (id) => document.getElementById(id);
 
-// Тайлы идут через serve.py: он хранит их на диске, поэтому повторно ничего не качается.
-const tiles = (layer) => [`${location.origin}/tiles/${layer}/{z}/{x}/{y}`];
+// Локально тайлы идут через serve.py: он хранит их на диске. На сайте (GitHub Pages) сервера нет,
+// тайлы грузятся напрямую, а хранит их у посетителя Service Worker (sw.js).
+const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
+const DIRECT = {
+  sat: `${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`,
+  roads: `${ESRI}/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}`,
+  places: `${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`,
+  dem: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
+};
+const tileUrl = (layer) => (LOCAL ? `${location.origin}/tiles/${layer}/{z}/{x}/{y}` : DIRECT[layer]);
+const tiles = (layer) => [tileUrl(layer)];
 const fade = { 'raster-fade-duration': 80 };
 
 const map = new maplibregl.Map({
@@ -44,20 +54,94 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 
-// Пока сервер в фоне качает всю планету, показываем, сколько осталось.
+// Пока в фоне качается вся планета, показываем, сколько осталось.
+function showPlanet(done, total) {
+  const pct = total ? Math.floor((done / total) * 100) : 0;
+  $('planet').hidden = false;
+  $('planet').textContent = pct < 100 ? `🌍 Загружаю планету: ${pct}%` : '🌍 Планета загружена — крутите без ожидания';
+  if (pct >= 100) setTimeout(() => { $('planet').hidden = true; }, 4000);
+}
+
 async function watchPlanet() {
   try {
     const s = await getJson('/status');
-    const pct = s.total ? Math.floor((s.done / s.total) * 100) : 0;
-    $('planet').hidden = false;
-    $('planet').textContent = pct < 100 ? `🌍 Загружаю планету: ${pct}%` : '🌍 Планета загружена — крутите без ожидания';
-    if (pct < 100) return setTimeout(watchPlanet, 1000);
-    setTimeout(() => { $('planet').hidden = true; }, 4000);
+    showPlanet(s.done, s.total);
+    if (s.done < s.total) setTimeout(watchPlanet, 1000);
   } catch {
-    // Открыто не через serve.py — кэша нет, просто не показываем полоску.
+    // serve.py не отвечает — просто не показываем полоску.
   }
 }
-watchPlanet();
+
+// Номер тайла, в котором лежит точка (та же формула, что в serve.py).
+function tilesAround(lat, lon, z, r) {
+  const n = 2 ** z;
+  const x = Math.floor(((lon + 180) / 360) * n);
+  const latR = (Math.max(-85.05, Math.min(85.05, lat)) * Math.PI) / 180;
+  const y = Math.floor(((1 - Math.asinh(Math.tan(latR)) / Math.PI) / 2) * n);
+  const out = [];
+  for (let dy = -r; dy <= r; dy++) {
+    if (y + dy < 0 || y + dy >= n) continue;
+    for (let dx = -r; dx <= r; dx++) out.push([z, (((x + dx) % n) + n) % n, y + dy]);
+  }
+  return out;
+}
+
+const tileHref = (layer, [z, x, y]) => tileUrl(layer).replace('{z}', z).replace('{x}', x).replace('{y}', y);
+
+// Скачивает тайлы по 6 за раз; Service Worker кладёт их в кэш браузера.
+// Новый вызов с тем же каналом отменяет старый (пользователь выбрал другую точку).
+const warmGen = {};
+async function warm(channel, urls, onProgress) {
+  const gen = (warmGen[channel] = (warmGen[channel] ?? 0) + 1);
+  let next = 0;
+  let done = 0;
+  const worker = async () => {
+    while (next < urls.length && warmGen[channel] === gen) {
+      await fetch(urls[next++]).catch(() => {});
+      onProgress?.(++done, urls.length);
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+}
+
+async function startSiteCache() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    await navigator.serviceWorker.register('sw.js');
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) {
+      await new Promise((ok) => navigator.serviceWorker.addEventListener('controllerchange', ok, { once: true }));
+    }
+  } catch {
+    return;
+  }
+  const urls = [];
+  for (const layer of ['sat', 'places']) {
+    for (let z = 0; z <= 4; z++) {
+      for (let x = 0; x < 2 ** z; x++) for (let y = 0; y < 2 ** z; y++) urls.push(tileHref(layer, [z, x, y]));
+    }
+  }
+  let shown = 0;
+  warm('planet', urls, (done, total) => {
+    if (done === total || done - shown >= 20) { shown = done; showPlanet(done, total); }
+  });
+}
+
+function prefetchPlace(lat, lon, zmax, dem) {
+  if (LOCAL) {
+    fetch(`/prefetch?lat=${lat}&lon=${lon}&zmax=${zmax}&dem=${dem ? 1 : 0}`).catch(() => {});
+    return;
+  }
+  const urls = [];
+  for (let z = 6; z <= zmax; z++) {
+    const layers = ['sat', 'places', 'roads', ...(dem && z <= 15 ? ['dem'] : [])];
+    for (const t of tilesAround(lat, lon, z, 2)) for (const layer of layers) urls.push(tileHref(layer, t));
+  }
+  warm('place', urls);
+}
+
+if (LOCAL) watchPlanet();
+else startSiteCache();
 
 // ---------- состояние ----------
 let current = null;          // { lat, lon }
@@ -101,7 +185,7 @@ function showPoint(lat, lon, { accuracy = null, anti = false, fly = true } = {})
     if (view === 'google') loadGoogle();
     const zoom = water ? 5 : mountain ? (elev.h > 3000 ? 12 : 13) : 16.3;
     // Пока камера летит 6,5 с, сервер успевает скачать снимки вокруг точки.
-    fetch(`/prefetch?lat=${lat}&lon=${lon}&zmax=${Math.ceil(zoom) + 1}&dem=${mountain ? 1 : 0}`).catch(() => {});
+    prefetchPlace(lat, lon, Math.ceil(zoom) + 1, mountain);
     if (fly) map.flyTo({ center: [lon, lat], zoom, pitch: water ? 30 : mountain ? 50 : 62,
       bearing: -25, duration: 6500, essential: true });
   });
